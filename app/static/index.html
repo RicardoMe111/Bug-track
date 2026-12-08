@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>缺陷列表 - 缺陷跟踪系统</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">缺陷跟踪系统</a>
+    <nav class="nav">
+      <a class="active" href="/">缺陷列表</a>
+      <a id="nav-new" href="/new" hidden>新建缺陷</a>
+    </nav>
+    <div class="user-switch">
+      <label for="user-select">当前用户</label>
+      <select id="user-select"></select>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="filters">
+      <div class="field">
+        <label for="filter-status">状态</label>
+        <select id="filter-status"></select>
+      </div>
+      <div class="field">
+        <label for="filter-severity">严重程度</label>
+        <select id="filter-severity"></select>
+      </div>
+      <div class="field">
+        <label for="filter-submitter">提交人</label>
+        <select id="filter-submitter"></select>
+      </div>
+      <div class="field">
+        <label for="filter-assignee">负责人</label>
+        <select id="filter-assignee"></select>
+      </div>
+    </section>
+
+    <section class="card">
+      <h1>缺陷列表</h1>
+      <p id="list-hint" class="muted" hidden></p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>标题</th>
+              <th>状态</th>
+              <th>严重程度</th>
+              <th>提交人</th>
+              <th>负责人</th>
+              <th>更新时间</th>
+            </tr>
+          </thead>
+          <tbody id="bug-rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+  <script>
+    (async function () {
+      const statusFilter = document.getElementById("filter-status");
+      const severityFilter = document.getElementById("filter-severity");
+      const submitterFilter = document.getElementById("filter-submitter");
+      const assigneeFilter = document.getElementById("filter-assignee");
+      const tbody = document.getElementById("bug-rows");
+      const hint = document.getElementById("list-hint");
+
+      statusFilter.innerHTML =
+        '<option value="">全部</option>' + STATUSES.map((s) => `<option>${s}</option>`).join("");
+      severityFilter.innerHTML =
+        '<option value="">全部</option>' + SEVERITIES.map((s) => `<option>${s}</option>`).join("");
+
+      const user = await initHeader(() => loadBugs());
+      if (!user) {
+        hint.textContent = "尚未加载到用户数据";
+        hint.hidden = false;
+        return;
+      }
+
+      const userOptions =
+        '<option value="">全部</option>' +
+        currentUsers
+          .map((u) => `<option value="${u.id}">${escapeHtml(u.display_name)}</option>`)
+          .join("");
+      submitterFilter.innerHTML = userOptions;
+      assigneeFilter.innerHTML = userOptions;
+
+      [statusFilter, severityFilter, submitterFilter, assigneeFilter].forEach((el) => {
+        el.addEventListener("change", loadBugs);
+      });
+
+      tbody.addEventListener("click", (event) => {
+        const row = event.target.closest("tr[data-id]");
+        if (row) location.href = `/bugs/${row.dataset.id}`;
+      });
+
+      async function loadBugs() {
+        const params = new URLSearchParams();
+        if (statusFilter.value) params.set("status", statusFilter.value);
+        if (severityFilter.value) params.set("severity", severityFilter.value);
+        if (submitterFilter.value) params.set("submitter_id", submitterFilter.value);
+        if (assigneeFilter.value) params.set("assignee_id", assigneeFilter.value);
+        try {
+          const query = params.toString();
+          const bugs = await api("/api/bugs" + (query ? `?${query}` : ""));
+          if (!bugs.length) {
+            tbody.innerHTML = "";
+            hint.textContent = "没有符合条件的缺陷";
+            hint.hidden = false;
+            return;
+          }
+          hint.hidden = true;
+          tbody.innerHTML = bugs
+            .map(
+              (bug) => `
+              <tr data-id="${bug.id}">
+                <td>${bug.id}</td>
+                <td class="title-cell">${escapeHtml(bug.title)}</td>
+                <td>${statusBadge(bug.status)}</td>
+                <td>${severityTag(bug.severity)}</td>
+                <td>${escapeHtml(bug.submitter_name)}</td>
+                <td>${escapeHtml(bug.assignee_name)}</td>
+                <td>${formatTime(bug.updated_at)}</td>
+              </tr>`
+            )
+            .join("");
+        } catch (error) {
+          tbody.innerHTML = "";
+          hint.textContent = error.message;
+          hint.hidden = false;
+        }
+      }
+
+      await loadBugs();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>缺陷详情 - 缺陷跟踪系统</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">缺陷跟踪系统</a>
+    <nav class="nav">
+      <a href="/">缺陷列表</a>
+      <a id="nav-new" href="/new" hidden>新建缺陷</a>
+    </nav>
+    <div class="user-switch">
+      <label for="user-select">当前用户</label>
+      <select id="user-select"></select>
+    </div>
+  </header>
+
+  <main class="container">
+    <p><a href="/">← 返回缺陷列表</a></p>
+
+    <section class="card">
+      <div class="detail-head">
+        <h1 id="bug-title">加载中…</h1>
+        <div class="detail-meta" id="bug-meta"></div>
+      </div>
+      <div class="actions" id="actions"></div>
+      <dl class="detail-fields" id="bug-fields"></dl>
+    </section>
+
+    <section class="card">
+      <h2>评论</h2>
+      <ul class="comment-list" id="comment-list"></ul>
+      <p id="comment-hint" class="muted" hidden>暂无评论</p>
+      <form id="comment-form" class="comment-form">
+        <textarea id="comment-content" rows="3" placeholder="输入评论内容" required></textarea>
+        <button type="submit" class="primary">发表评论</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>操作历史</h2>
+      <ol class="history-list" id="history-list"></ol>
+      <p id="history-hint" class="muted" hidden>暂无操作记录</p>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+  <script>
+    (async function () {
+      const ACTION_LABELS = {
+        create: "创建缺陷",
+        confirm: "确认缺陷",
+        reject: "驳回缺陷",
+        assign: "分配负责人",
+        status_change: "状态变更",
+      };
+
+      const pathParts = location.pathname.split("/").filter(Boolean);
+      const bugId = Number(pathParts[pathParts.length - 1]);
+
+      const actionsEl = document.getElementById("actions");
+      const commentForm = document.getElementById("comment-form");
+      const commentContent = document.getElementById("comment-content");
+
+      let bug = null;
+
+      const user = await initHeader(() => refreshAll());
+      if (!user) return;
+
+      if (!Number.isInteger(bugId) || bugId <= 0) {
+        document.getElementById("bug-title").textContent = "无效的缺陷编号";
+        return;
+      }
+
+      async function refreshAll() {
+        await Promise.all([loadBug(), loadComments(), loadHistory()]);
+      }
+
+      async function loadBug() {
+        try {
+          bug = await api(`/api/bugs/${bugId}`);
+        } catch (error) {
+          document.getElementById("bug-title").textContent = error.message;
+          actionsEl.innerHTML = "";
+          return;
+        }
+        document.getElementById("bug-title").textContent = bug.title;
+        document.getElementById("bug-meta").innerHTML =
+          `${statusBadge(bug.status)} ${severityTag(bug.severity)}` +
+          `<span class="muted">提交人：${escapeHtml(bug.submitter_name)}</span>` +
+          `<span class="muted">负责人：${escapeHtml(bug.assignee_name)}</span>`;
+        document.getElementById("bug-fields").innerHTML = [
+          ["问题描述", bug.description],
+          ["复现步骤", bug.reproduction_steps],
+          ["预期结果", bug.expected_result],
+          ["实际结果", bug.actual_result],
+          ["创建时间", formatTime(bug.created_at)],
+          ["更新时间", formatTime(bug.updated_at)],
+        ]
+          .map(
+            ([label, value]) =>
+              `<div class="detail-row"><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`
+          )
+          .join("");
+        renderActions();
+      }
+
+      function renderActions() {
+        const buttons = [];
+
+        if (user.role === "admin") {
+          if (bug.status === "新建") {
+            buttons.push('<button class="primary" data-action="confirm">确认缺陷</button>');
+            buttons.push('<button class="danger" data-action="reject">驳回缺陷</button>');
+          }
+          if (!TERMINAL_STATUSES.includes(bug.status)) {
+            const developers = currentUsers.filter((item) => item.role === "developer");
+            const options = developers
+              .map(
+                (item) =>
+                  `<option value="${item.id}" ${item.id === bug.assignee_id ? "selected" : ""}>` +
+                  `${escapeHtml(item.display_name)}</option>`
+              )
+              .join("");
+            buttons.push(
+              `<span class="assign-group"><select id="assign-select">${options}</select>` +
+                '<button data-action="assign">分配负责人</button></span>'
+            );
+          }
+        }
+
+        if (user.role === "developer" && bug.assignee_id === user.id) {
+          if (bug.status === "已确认") {
+            buttons.push(
+              '<button class="primary" data-action="status" data-target="开发中">开始开发</button>'
+            );
+          }
+          if (bug.status === "开发中") {
+            buttons.push(
+              '<button class="primary" data-action="status" data-target="待验证">提交验证</button>'
+            );
+          }
+          if (bug.status === "重新打开") {
+            buttons.push(
+              '<button class="primary" data-action="status" data-target="开发中">重新接手</button>'
+            );
+          }
+        }
+
+        if (user.role === "verifier" && bug.status === "待验证") {
+          buttons.push(
+            '<button class="primary" data-action="status" data-target="已关闭">验证通过并关闭</button>'
+          );
+          buttons.push(
+            '<button class="danger" data-action="status" data-target="重新打开">验证不通过并重新打开</button>'
+          );
+        }
+
+        actionsEl.innerHTML =
+          buttons.join("") || '<span class="muted">当前角色在该状态下没有可执行操作</span>';
+      }
+
+      async function loadComments() {
+        const list = document.getElementById("comment-list");
+        const hint = document.getElementById("comment-hint");
+        try {
+          const comments = await api(`/api/bugs/${bugId}/comments`);
+          if (!comments.length) {
+            list.innerHTML = "";
+            hint.hidden = false;
+            return;
+          }
+          hint.hidden = true;
+          list.innerHTML = comments
+            .map(
+              (comment) => `
+              <li>
+                <div class="comment-head">
+                  <strong>${escapeHtml(comment.author_name)}</strong>
+                  <time>${formatTime(comment.created_at)}</time>
+                </div>
+                <div class="comment-body">${escapeHtml(comment.content)}</div>
+              </li>`
+            )
+            .join("");
+        } catch (error) {
+          list.innerHTML = "";
+          hint.textContent = error.message;
+          hint.hidden = false;
+        }
+      }
+
+      async function loadHistory() {
+        const list = document.getElementById("history-list");
+        const hint = document.getElementById("history-hint");
+        try {
+          const logs = await api(`/api/bugs/${bugId}/history`);
+          if (!logs.length) {
+            list.innerHTML = "";
+            hint.hidden = false;
+            return;
+          }
+          hint.hidden = true;
+          list.innerHTML = logs
+            .map((log) => {
+              let transition = "";
+              if (log.from_status && log.to_status) {
+                transition = `：${log.from_status} → ${log.to_status}`;
+              } else if (log.to_status) {
+                transition = `：${log.to_status}`;
+              }
+              const details = log.details ? `（${escapeHtml(log.details)}）` : "";
+              return (
+                `<li><time>${formatTime(log.created_at)}</time>` +
+                `<strong>${escapeHtml(log.operator_name)}</strong> ` +
+                `${ACTION_LABELS[log.action] || escapeHtml(log.action)}${transition}${details}</li>`
+              );
+            })
+            .join("");
+        } catch (error) {
+          list.innerHTML = "";
+          hint.textContent = error.message;
+          hint.hidden = false;
+        }
+      }
+
+      actionsEl.addEventListener("click", async (event) => {
+        const button = event.target.closest("button[data-action]");
+        if (!button || !bug) return;
+        const action = button.dataset.action;
+        button.disabled = true;
+        try {
+          if (action === "confirm" || action === "reject") {
+            await api(`/api/bugs/${bug.id}/review`, {
+              method: "POST",
+              body: JSON.stringify({ action, version: bug.version }),
+            });
+          } else if (action === "assign") {
+            const assigneeId = Number(document.getElementById("assign-select").value);
+            await api(`/api/bugs/${bug.id}/assignee`, {
+              method: "PATCH",
+              body: JSON.stringify({ assignee_id: assigneeId, version: bug.version }),
+            });
+          } else if (action === "status") {
+            await api(`/api/bugs/${bug.id}/status`, {
+              method: "PATCH",
+              body: JSON.stringify({ to_status: button.dataset.target, version: bug.version }),
+            });
+          }
+          await refreshAll();
+        } catch (error) {
+          if (error.status === 409) {
+            alert(`${error.message}\n\n将重新加载最新数据。`);
+            await refreshAll();
+          } else {
+            alert(error.message);
+          }
+        } finally {
+          button.disabled = false;
+        }
+      });
+
+      commentForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const content = commentContent.value.trim();
+        if (!content) return;
+        const submitButton = commentForm.querySelector('button[type="submit"]');
+        submitButton.disabled = true;
+        try {
+          await api(`/api/bugs/${bugId}/comments`, {
+            method: "POST",
+            body: JSON.stringify({ content }),
+          });
+          commentContent.value = "";
+          await loadComments();
+        } catch (error) {
+          alert(error.message);
+        } finally {
+          submitButton.disabled = false;
+        }
+      });
+
+      await refreshAll();
+    })();
+  </script>
+</body>
+</html>

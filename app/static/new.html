@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>新建缺陷 - 缺陷跟踪系统</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">缺陷跟踪系统</a>
+    <nav class="nav">
+      <a href="/">缺陷列表</a>
+      <a id="nav-new" class="active" href="/new" hidden>新建缺陷</a>
+    </nav>
+    <div class="user-switch">
+      <label for="user-select">当前用户</label>
+      <select id="user-select"></select>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="card">
+      <h1>新建缺陷</h1>
+      <p class="muted">仅“提交问题的测试人员”可以提交缺陷，所有字段均为必填。</p>
+      <p id="permission-notice" class="notice" hidden></p>
+
+      <form id="bug-form" class="bug-form" autocomplete="off" hidden>
+        <div class="field full">
+          <label for="title">标题 *</label>
+          <input id="title" name="title" maxlength="200" required>
+        </div>
+        <div class="field full">
+          <label for="description">问题描述 *</label>
+          <textarea id="description" name="description" rows="3" required></textarea>
+        </div>
+        <div class="field full">
+          <label for="reproduction_steps">复现步骤 *</label>
+          <textarea id="reproduction_steps" name="reproduction_steps" rows="4" required></textarea>
+        </div>
+        <div class="field full">
+          <label for="expected_result">预期结果 *</label>
+          <textarea id="expected_result" name="expected_result" rows="2" required></textarea>
+        </div>
+        <div class="field full">
+          <label for="actual_result">实际结果 *</label>
+          <textarea id="actual_result" name="actual_result" rows="2" required></textarea>
+        </div>
+        <div class="field">
+          <label for="severity">严重程度 *</label>
+          <select id="severity" name="severity" required></select>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="primary">提交缺陷</button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+  <script>
+    (async function () {
+      const form = document.getElementById("bug-form");
+      const notice = document.getElementById("permission-notice");
+      const severitySelect = document.getElementById("severity");
+
+      severitySelect.innerHTML = SEVERITIES.map(
+        (s) => `<option value="${s}" ${s === "中" ? "selected" : ""}>${s}</option>`
+      ).join("");
+
+      const user = await initHeader(() => location.reload());
+      if (!user) {
+        notice.textContent = "尚未加载到用户数据";
+        notice.hidden = false;
+        return;
+      }
+
+      if (user.role !== "submitter") {
+        form.hidden = true;
+        notice.textContent = `当前用户为“${ROLE_LABELS[user.role] || user.role}”，无权提交缺陷。请在右上角切换为“提交测试人员”。`;
+        notice.hidden = false;
+        return;
+      }
+
+      notice.hidden = true;
+      form.hidden = false;
+      let idempotencyKey = newIdempotencyKey();
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const submitButton = form.querySelector('button[type="submit"]');
+        const elements = form.elements;
+        const payload = {
+          title: elements["title"].value,
+          description: elements["description"].value,
+          reproduction_steps: elements["reproduction_steps"].value,
+          expected_result: elements["expected_result"].value,
+          actual_result: elements["actual_result"].value,
+          severity: elements["severity"].value,
+        };
+        submitButton.disabled = true;
+        try {
+          const bug = await api("/api/bugs", {
+            method: "POST",
+            headers: { "Idempotency-Key": idempotencyKey },
+            body: JSON.stringify(payload),
+          });
+          idempotencyKey = newIdempotencyKey();
+          location.href = `/bugs/${bug.id}`;
+        } catch (error) {
+          alert(error.message);
+          submitButton.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
