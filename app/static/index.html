@@ -4,18 +4,31 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>缺陷列表 - 缺陷跟踪系统</title>
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/styles.css?v=2">
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/">缺陷跟踪系统</a>
+    <a class="brand" href="/">
+      <span class="brand-mark">虫</span>
+      <span class="brand-copy">
+        <span class="brand-name">缺陷跟踪</span>
+        <span class="brand-sub">BUG TRACKER</span>
+      </span>
+    </a>
     <nav class="nav">
       <a class="active" href="/">缺陷列表</a>
       <a id="nav-new" href="/new" hidden>新建缺陷</a>
     </nav>
     <div class="user-switch">
-      <label for="user-select">当前用户</label>
-      <select id="user-select"></select>
+      <span class="user-switch-label">当前用户</span>
+      <button type="button" class="user-trigger" id="user-trigger" aria-haspopup="listbox" aria-expanded="false">
+        <span class="user-trigger-name" id="user-trigger-name">加载中…</span>
+        <span class="user-trigger-role" id="user-trigger-role"></span>
+        <svg class="user-caret" width="10" height="6" viewBox="0 0 10 6" aria-hidden="true">
+          <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <div class="user-menu" id="user-menu" role="listbox" aria-label="切换用户" hidden></div>
     </div>
   </header>
 
@@ -40,6 +53,7 @@
     </section>
 
     <section class="card">
+      <p class="eyebrow">TRIAGE QUEUE</p>
       <h1>缺陷列表</h1>
       <p id="list-hint" class="muted" hidden></p>
       <div class="table-wrap">
@@ -61,7 +75,7 @@
     </section>
   </main>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=2"></script>
   <script>
     (async function () {
       const statusFilter = document.getElementById("filter-status");

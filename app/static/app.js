@@ -90,22 +90,88 @@ async function initHeader(onUserChange) {
   if (!currentUser) return null;
   localStorage.setItem(USER_STORAGE_KEY, String(currentUser.id));
 
-  const select = document.getElementById("user-select");
-  if (select) {
-    select.innerHTML = currentUsers
-      .map(
-        (user) =>
-          `<option value="${user.id}" ${user.id === currentUser.id ? "selected" : ""}>` +
-          `${escapeHtml(user.display_name)}（${ROLE_LABELS[user.role] || user.role}）</option>`
-      )
+  const trigger = document.getElementById("user-trigger");
+  const menu = document.getElementById("user-menu");
+
+  function renderTrigger() {
+    const nameEl = document.getElementById("user-trigger-name");
+    const roleEl = document.getElementById("user-trigger-role");
+    if (nameEl) nameEl.textContent = currentUser.display_name;
+    if (roleEl) roleEl.textContent = ROLE_LABELS[currentUser.role] || currentUser.role;
+  }
+
+  function renderMenu() {
+    if (!menu) return;
+    menu.innerHTML = currentUsers
+      .map((user) => {
+        const active = user.id === currentUser.id;
+        return (
+          `<button type="button" class="user-option${active ? " is-active" : ""}"` +
+          ` role="option" aria-selected="${active}" data-user-id="${user.id}">` +
+          `<span class="user-option-copy">` +
+          `<span class="user-option-name">${escapeHtml(user.display_name)}</span>` +
+          `<span class="user-option-role">${ROLE_LABELS[user.role] || user.role}</span>` +
+          `</span>` +
+          (active ? '<span class="user-option-check">✓</span>' : "") +
+          `</button>`
+        );
+      })
       .join("");
-    select.addEventListener("change", async () => {
-      currentUser = currentUsers.find((user) => user.id === Number(select.value));
+  }
+
+  function openMenu() {
+    if (!menu) return;
+    menu.hidden = false;
+    if (trigger) {
+      trigger.classList.add("is-open");
+      trigger.setAttribute("aria-expanded", "true");
+    }
+  }
+
+  function closeMenu() {
+    if (!menu) return;
+    menu.hidden = true;
+    if (trigger) {
+      trigger.classList.remove("is-open");
+      trigger.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  renderTrigger();
+  renderMenu();
+
+  if (trigger && menu) {
+    trigger.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (menu.hidden) openMenu();
+      else closeMenu();
+    });
+
+    menu.addEventListener("click", async (event) => {
+      const option = event.target.closest("button[data-user-id]");
+      if (!option) return;
+      const nextId = Number(option.dataset.userId);
+      closeMenu();
+      if (nextId === currentUser.id) return;
+      currentUser = currentUsers.find((user) => user.id === nextId) || currentUser;
       localStorage.setItem(USER_STORAGE_KEY, String(currentUser.id));
+      renderTrigger();
+      renderMenu();
       updateNav();
       if (onUserChange) await onUserChange(currentUser);
     });
+
+    document.addEventListener("click", (event) => {
+      if (!menu.hidden && !menu.contains(event.target) && !trigger.contains(event.target)) {
+        closeMenu();
+      }
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closeMenu();
+    });
   }
+
   updateNav();
   return currentUser;
 }

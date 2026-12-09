@@ -27,14 +27,14 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 @app.get("/", include_in_schema=False)
 def index_page() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html")
+    return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/new", include_in_schema=False)
 def new_bug_page() -> FileResponse:
-    return FileResponse(STATIC_DIR / "new.html")
+    return FileResponse(STATIC_DIR / "new.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/bugs/{bug_id}", include_in_schema=False)
 def bug_detail_page(bug_id: int) -> FileResponse:
-    return FileResponse(STATIC_DIR / "detail.html")
+    return FileResponse(STATIC_DIR / "detail.html", headers={"Cache-Control": "no-cache"})
