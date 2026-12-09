@@ -324,8 +324,20 @@ def update_bug(
         if result.rowcount != 1:
             _raise_version_conflict()
 
-        details = "更新字段：" + "、".join(
-            EDITABLE_FIELDS[field] for field in changed_fields
+        details = json.dumps(
+            {
+                "type": "field_update",
+                "changes": [
+                    {
+                        "field": field,
+                        "label": EDITABLE_FIELDS[field],
+                        "from": bug[field],
+                        "to": changes[field],
+                    }
+                    for field in changed_fields
+                ],
+            },
+            ensure_ascii=False,
         )
         db.execute(
             """
@@ -437,7 +449,14 @@ def assign_bug(
                 current_user["id"],
                 bug["status"],
                 bug["status"],
-                f"负责人由用户 {bug['assignee_id']} 变更为用户 {payload.assignee_id}",
+                json.dumps(
+                    {
+                        "type": "assignee_change",
+                        "from": bug["assignee_name"],
+                        "to": assignee["display_name"],
+                    },
+                    ensure_ascii=False,
+                ),
                 now,
             ),
         )

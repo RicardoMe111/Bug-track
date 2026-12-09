@@ -818,6 +818,125 @@ td:first-child {
   color: var(--ink);
 }
 
+.history-entry {
+  border-radius: 6px;
+  transition: background 0.15s ease;
+}
+
+.history-entry.is-clickable {
+  cursor: pointer;
+}
+
+.history-entry.is-clickable:hover {
+  background: #faf4e7;
+}
+
+.history-entry.is-clickable:focus-visible {
+  outline: 2px solid rgba(185, 118, 42, 0.5);
+  outline-offset: -2px;
+}
+
+.history-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border: 1px solid #e2cba8;
+  border-radius: 999px;
+  background: #fbf2e4;
+  color: #97621f;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.history-caret {
+  font-size: 9px;
+  transition: transform 0.15s ease;
+}
+
+.history-entry.is-open .history-caret {
+  transform: rotate(180deg);
+}
+
+.history-detail {
+  margin: 9px 0 3px;
+  padding: 11px 13px;
+  background: #fffdf8;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  cursor: default;
+  animation: detail-in 0.16s ease-out both;
+}
+
+@keyframes detail-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.diff-item + .diff-item {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+
+.diff-label {
+  margin-bottom: 6px;
+  font-family: "Cascadia Code", "Consolas", "SFMono-Regular", monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  color: #8a8272;
+}
+
+.diff-values {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.diff-old,
+.diff-new {
+  padding: 8px 10px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.diff-old {
+  background: #fdf3ef;
+  border: 1px solid #efd9d1;
+  color: #7c4034;
+}
+
+.diff-new {
+  background: #eff7ef;
+  border: 1px solid #d6e6d4;
+  color: #2c5a37;
+}
+
+.diff-old span,
+.diff-new span {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  opacity: 0.7;
+}
+
+@media (max-width: 640px) {
+  .diff-values {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ---------- 新建 / 编辑表单 ---------- */
 
 .bug-form {

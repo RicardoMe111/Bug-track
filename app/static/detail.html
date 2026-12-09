@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>缺陷详情 - 缺陷跟踪系统</title>
-  <link rel="stylesheet" href="/static/styles.css?v=2">
+  <link rel="stylesheet" href="/static/styles.css?v=3">
 </head>
 <body>
   <header class="topbar">
@@ -269,6 +269,43 @@
         }
       }
 
+      function parseHistoryDetails(raw) {
+        if (!raw) return null;
+        try {
+          const parsed = JSON.parse(raw);
+          return parsed && typeof parsed === "object" ? parsed : null;
+        } catch (error) {
+          return null;
+        }
+      }
+
+      function renderHistoryDetail(parsed) {
+        if (parsed.type === "field_update" && Array.isArray(parsed.changes)) {
+          const rows = parsed.changes
+            .map(
+              (change) =>
+                '<div class="diff-item">' +
+                `<div class="diff-label">${escapeHtml(change.label || change.field || "")}</div>` +
+                '<div class="diff-values">' +
+                `<div class="diff-old"><span>修改前</span>${escapeHtml(String(change.from ?? ""))}</div>` +
+                `<div class="diff-new"><span>修改后</span>${escapeHtml(String(change.to ?? ""))}</div>` +
+                "</div></div>"
+            )
+            .join("");
+          return `<div class="history-detail" hidden>${rows}</div>`;
+        }
+        if (parsed.type === "assignee_change") {
+          return (
+            '<div class="history-detail" hidden><div class="diff-item">' +
+            '<div class="diff-label">负责人</div><div class="diff-values">' +
+            `<div class="diff-old"><span>修改前</span>${escapeHtml(String(parsed.from ?? ""))}</div>` +
+            `<div class="diff-new"><span>修改后</span>${escapeHtml(String(parsed.to ?? ""))}</div>` +
+            "</div></div></div>"
+          );
+        }
+        return "";
+      }
+
       async function loadHistory() {
         const list = document.getElementById("history-list");
         const hint = document.getElementById("history-hint");
@@ -283,16 +320,47 @@
           list.innerHTML = logs
             .map((log) => {
               let transition = "";
-              if (log.from_status && log.to_status) {
+              if (log.from_status && log.to_status && log.from_status !== log.to_status) {
                 transition = `：${log.from_status} → ${log.to_status}`;
-              } else if (log.to_status) {
+              } else if (log.to_status && !log.from_status) {
                 transition = `：${log.to_status}`;
               }
-              const details = log.details ? `（${escapeHtml(log.details)}）` : "";
+
+              const parsed = log.details ? parseHistoryDetails(log.details) : null;
+              let inline = "";
+              let expandable = false;
+              let detailHtml = "";
+
+              if (parsed && parsed.type === "field_update" && Array.isArray(parsed.changes)) {
+                expandable = true;
+                inline =
+                  "（" +
+                  parsed.changes
+                    .map((change) => escapeHtml(change.label || change.field || ""))
+                    .join("、") +
+                  "）";
+                detailHtml = renderHistoryDetail(parsed);
+              } else if (parsed && parsed.type === "assignee_change") {
+                expandable = true;
+                inline = `（${escapeHtml(String(parsed.from ?? ""))} → ${escapeHtml(
+                  String(parsed.to ?? "")
+                )}）`;
+                detailHtml = renderHistoryDetail(parsed);
+              } else if (log.details) {
+                inline = `（${escapeHtml(log.details)}）`;
+              }
+
               return (
-                `<li><time>${formatTime(log.created_at)}</time>` +
+                `<li class="history-entry${expandable ? " is-clickable" : ""}"` +
+                (expandable ? ' tabindex="0" role="button" aria-expanded="false"' : "") +
+                `><time>${formatTime(log.created_at)}</time>` +
                 `<strong>${escapeHtml(log.operator_name)}</strong> ` +
-                `${ACTION_LABELS[log.action] || escapeHtml(log.action)}${transition}${details}</li>`
+                `${ACTION_LABELS[log.action] || escapeHtml(log.action)}${transition}${inline}` +
+                (expandable
+                  ? '<span class="history-hint">查看修改内容<span class="history-caret">▾</span></span>'
+                  : "") +
+                detailHtml +
+                "</li>"
               );
             })
             .join("");
@@ -301,6 +369,15 @@
           hint.textContent = error.message;
           hint.hidden = false;
         }
+      }
+
+      function toggleHistoryEntry(entry) {
+        const panel = entry.querySelector(".history-detail");
+        if (!panel) return;
+        const willOpen = panel.hidden;
+        panel.hidden = !willOpen;
+        entry.classList.toggle("is-open", willOpen);
+        entry.setAttribute("aria-expanded", String(willOpen));
       }
 
       actionsEl.addEventListener("click", async (event) => {
@@ -398,6 +475,20 @@
         } finally {
           submitButton.disabled = false;
         }
+      });
+
+      const historyList = document.getElementById("history-list");
+      historyList.addEventListener("click", (event) => {
+        if (event.target.closest(".history-detail")) return;
+        const entry = event.target.closest(".history-entry.is-clickable");
+        if (entry) toggleHistoryEntry(entry);
+      });
+      historyList.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        const entry = event.target.closest(".history-entry.is-clickable");
+        if (!entry) return;
+        event.preventDefault();
+        toggleHistoryEntry(entry);
       });
 
       await refreshAll();
