@@ -24,6 +24,18 @@ class BugCreateRequest(BaseModel):
     severity: Severity
 
 
+class BugUpdateRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, min_length=1)
+    reproduction_steps: str | None = Field(default=None, min_length=1)
+    expected_result: str | None = Field(default=None, min_length=1)
+    actual_result: str | None = Field(default=None, min_length=1)
+    severity: Severity | None = None
+    version: int = Field(ge=1)
+
+
 class BugReviewRequest(BaseModel):
     action: Literal["confirm", "reject"]
     version: int = Field(ge=1)

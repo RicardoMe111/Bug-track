@@ -14,6 +14,7 @@ from app.schemas import (
     BugReviewRequest,
     BugStatus,
     BugStatusUpdateRequest,
+    BugUpdateRequest,
     CommentCreateRequest,
     CommentResponse,
     OperationLogResponse,
@@ -39,6 +40,15 @@ TRANSITION_ROLES = {
     ("待验证", "已关闭"): "verifier",
     ("待验证", "重新打开"): "verifier",
     ("重新打开", "开发中"): "developer",
+}
+
+EDITABLE_FIELDS = {
+    "title": "标题",
+    "description": "问题描述",
+    "reproduction_steps": "复现步骤",
+    "expected_result": "预期结果",
+    "actual_result": "实际结果",
+    "severity": "严重程度",
 }
 
 
@@ -253,6 +263,91 @@ def get_bug(
             detail="缺陷不存在",
         )
     return dict(bug)
+
+
+@router.patch("/{bug_id}", response_model=BugResponse)
+def update_bug(
+    bug_id: int,
+    payload: BugUpdateRequest,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    db: sqlite3.Connection = Depends(get_db),
+) -> dict[str, Any]:
+    provided = payload.model_dump(exclude_unset=True)
+    expected_version = provided.pop("version")
+    changes = {field: value for field, value in provided.items() if value is not None}
+    if not changes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="未提供任何可更新字段",
+        )
+
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        bug = _find_bug(db, bug_id)
+        if bug is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="缺陷不存在",
+            )
+        if bug["version"] != expected_version:
+            _raise_version_conflict()
+        if current_user["role"] != "admin" and bug["submitter_id"] != current_user["id"]:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="仅缺陷提交人或管理员可以编辑缺陷内容",
+            )
+        if bug["status"] in ("已驳回", "已关闭"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="已驳回或已关闭的缺陷不能编辑",
+            )
+
+        changed_fields = [
+            field for field, value in changes.items() if bug[field] != value
+        ]
+        if not changed_fields:
+            db.commit()
+            return dict(bug)
+
+        now = datetime.now(timezone.utc).isoformat()
+        assignments = ", ".join(f"{field} = ?" for field in changed_fields)
+        parameters: list[Any] = [changes[field] for field in changed_fields]
+        parameters.extend([now, bug_id, expected_version])
+        result = db.execute(
+            f"""
+            UPDATE bugs
+            SET {assignments}, updated_at = ?, version = version + 1
+            WHERE id = ? AND version = ?
+            """,
+            parameters,
+        )
+        if result.rowcount != 1:
+            _raise_version_conflict()
+
+        details = "更新字段：" + "、".join(
+            EDITABLE_FIELDS[field] for field in changed_fields
+        )
+        db.execute(
+            """
+            INSERT INTO bug_operation_logs (
+                bug_id, operator_id, action, from_status, to_status, details, created_at
+            ) VALUES (?, ?, 'update', ?, ?, ?, ?)
+            """,
+            (
+                bug_id,
+                current_user["id"],
+                bug["status"],
+                bug["status"],
+                details,
+                now,
+            ),
+        )
+        updated_bug = _find_bug(db, bug_id)
+        db.commit()
+        return dict(updated_bug)
+    except Exception:
+        db.rollback()
+        raise
 
 
 @router.post("/{bug_id}/review", response_model=BugResponse)

@@ -387,6 +387,16 @@ tbody tr[data-id]:hover {
 
 .form-actions {
   grid-column: 1 / -1;
+  display: flex;
+  gap: 8px;
+}
+
+.edit-form {
+  padding: 16px;
+  margin-bottom: 16px;
+  background: #fafbfc;
+  border: 1px solid #e3e6eb;
+  border-radius: 8px;
 }
 
 .notice {

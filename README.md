@@ -22,6 +22,8 @@ python -m venv .venv
 - 新建缺陷：<http://127.0.0.1:8000/new>
 - 接口文档：<http://127.0.0.1:8000/docs>
 
+详情页对缺陷提交人和管理员显示“编辑缺陷”按钮，点击后展开预填表单；已驳回、已关闭缺陷不显示该按钮。
+
 如果本机 `SSLKEYLOGFILE` 指向不存在的路径导致 pip 或脚本报错，可在当前 PowerShell 窗口执行 `$env:SSLKEYLOGFILE=$null` 后重试。该问题与项目代码无关。
 
 ## 预置用户
@@ -64,6 +66,7 @@ python -m venv .venv
 | POST | `/api/bugs` | 提交缺陷，需 `Idempotency-Key`，仅 submitter |
 | GET | `/api/bugs` | 列表，支持 `status`、`severity`、`submitter_id`、`assignee_id` |
 | GET | `/api/bugs/{id}` | 缺陷详情 |
+| PATCH | `/api/bugs/{id}` | 编辑缺陷正文，body：可编辑字段 + `version`；仅提交人或 admin |
 | POST | `/api/bugs/{id}/review` | 确认/驳回，仅 admin，body：`action`、`version` |
 | PATCH | `/api/bugs/{id}/assignee` | 分配负责人，仅 admin，body：`assignee_id`、`version` |
 | PATCH | `/api/bugs/{id}/status` | 更新状态，body：`to_status`、`version` |
@@ -78,6 +81,7 @@ python -m venv .venv
 - 乐观锁：UPDATE 同时匹配 `id` 与 `version`，成功后 `version + 1`。
 - 幂等：唯一幂等键 + 首次响应 JSON 持久化，重复请求原样返回且不新增数据。
 - 历史保留：日志与评论只插入，不提供更新或删除接口。
+- 编辑正文：仅缺陷提交人或管理员可编辑，可编辑标题、问题描述、复现步骤、预期结果、实际结果与严重程度；已驳回、已关闭禁止编辑；有实际变化时才递增 `version` 并追加一条 `update` 历史，内容未变化时原样返回。所有编辑请求必须携带当前 `version`，不一致返回 409。
 
 ## 测试示例
 

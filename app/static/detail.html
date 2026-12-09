@@ -28,6 +28,36 @@
         <div class="detail-meta" id="bug-meta"></div>
       </div>
       <div class="actions" id="actions"></div>
+      <form id="edit-form" class="bug-form edit-form" hidden>
+        <div class="field full">
+          <label for="edit-title">标题 *</label>
+          <input id="edit-title" maxlength="200" required>
+        </div>
+        <div class="field full">
+          <label for="edit-description">问题描述 *</label>
+          <textarea id="edit-description" rows="3" required></textarea>
+        </div>
+        <div class="field full">
+          <label for="edit-reproduction_steps">复现步骤 *</label>
+          <textarea id="edit-reproduction_steps" rows="4" required></textarea>
+        </div>
+        <div class="field full">
+          <label for="edit-expected_result">预期结果 *</label>
+          <textarea id="edit-expected_result" rows="2" required></textarea>
+        </div>
+        <div class="field full">
+          <label for="edit-actual_result">实际结果 *</label>
+          <textarea id="edit-actual_result" rows="2" required></textarea>
+        </div>
+        <div class="field">
+          <label for="edit-severity">严重程度 *</label>
+          <select id="edit-severity" required></select>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="primary">保存修改</button>
+          <button type="button" id="edit-cancel">取消</button>
+        </div>
+      </form>
       <dl class="detail-fields" id="bug-fields"></dl>
     </section>
 
@@ -57,18 +87,29 @@
         reject: "驳回缺陷",
         assign: "分配负责人",
         status_change: "状态变更",
+        update: "编辑缺陷",
       };
 
       const pathParts = location.pathname.split("/").filter(Boolean);
       const bugId = Number(pathParts[pathParts.length - 1]);
 
       const actionsEl = document.getElementById("actions");
+      const editForm = document.getElementById("edit-form");
+      const editSeverity = document.getElementById("edit-severity");
       const commentForm = document.getElementById("comment-form");
       const commentContent = document.getElementById("comment-content");
 
+      editSeverity.innerHTML = SEVERITIES.map(
+        (item) => `<option value="${item}">${item}</option>`
+      ).join("");
+
       let bug = null;
 
-      const user = await initHeader(() => refreshAll());
+      let user = await initHeader(async (nextUser) => {
+        user = nextUser;
+        editForm.hidden = true;
+        await refreshAll();
+      });
       if (!user) return;
 
       if (!Number.isInteger(bugId) || bugId <= 0) {
@@ -88,6 +129,7 @@
           actionsEl.innerHTML = "";
           return;
         }
+        editForm.hidden = true;
         document.getElementById("bug-title").textContent = bug.title;
         document.getElementById("bug-meta").innerHTML =
           `${statusBadge(bug.status)} ${severityTag(bug.severity)}` +
@@ -160,8 +202,27 @@
           );
         }
 
+        const canEdit =
+          (user.role === "admin" ||
+            (user.role === "submitter" && bug.submitter_id === user.id)) &&
+          !TERMINAL_STATUSES.includes(bug.status);
+        if (canEdit) {
+          buttons.push('<button data-action="edit">编辑缺陷</button>');
+        }
+
         actionsEl.innerHTML =
           buttons.join("") || '<span class="muted">当前角色在该状态下没有可执行操作</span>';
+      }
+
+      function openEditForm() {
+        document.getElementById("edit-title").value = bug.title;
+        document.getElementById("edit-description").value = bug.description;
+        document.getElementById("edit-reproduction_steps").value = bug.reproduction_steps;
+        document.getElementById("edit-expected_result").value = bug.expected_result;
+        document.getElementById("edit-actual_result").value = bug.actual_result;
+        editSeverity.value = bug.severity;
+        editForm.hidden = false;
+        editForm.scrollIntoView({ behavior: "smooth", block: "center" });
       }
 
       async function loadComments() {
@@ -232,6 +293,10 @@
         const button = event.target.closest("button[data-action]");
         if (!button || !bug) return;
         const action = button.dataset.action;
+        if (action === "edit") {
+          openEditForm();
+          return;
+        }
         button.disabled = true;
         try {
           if (action === "confirm" || action === "reject") {
@@ -262,6 +327,43 @@
         } finally {
           button.disabled = false;
         }
+      });
+
+      editForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!bug) return;
+        const payload = {
+          title: document.getElementById("edit-title").value,
+          description: document.getElementById("edit-description").value,
+          reproduction_steps: document.getElementById("edit-reproduction_steps").value,
+          expected_result: document.getElementById("edit-expected_result").value,
+          actual_result: document.getElementById("edit-actual_result").value,
+          severity: editSeverity.value,
+          version: bug.version,
+        };
+        const saveButton = editForm.querySelector('button[type="submit"]');
+        saveButton.disabled = true;
+        try {
+          await api(`/api/bugs/${bugId}`, {
+            method: "PATCH",
+            body: JSON.stringify(payload),
+          });
+          editForm.hidden = true;
+          await refreshAll();
+        } catch (error) {
+          if (error.status === 409) {
+            alert(`${error.message}\n\n将重新加载最新数据。`);
+            await refreshAll();
+          } else {
+            alert(error.message);
+          }
+        } finally {
+          saveButton.disabled = false;
+        }
+      });
+
+      document.getElementById("edit-cancel").addEventListener("click", () => {
+        editForm.hidden = true;
       });
 
       commentForm.addEventListener("submit", async (event) => {
